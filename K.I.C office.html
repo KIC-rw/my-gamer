@@ -1,0 +1,41 @@
+<title>K.I.C office</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="claude:search" content="A private office page for a cement transport business to keep a driver and truck list and follow deliveries. Staff scan documents and paste order messages. Simple navy and amber layout.">
+<style>body{font:1rem system-ui;max-width:40rem;margin:auto;padding:1rem;background:#fff;color:#0f2747}input,textarea,button{font:inherit;padding:.5rem;margin:.2rem 0;max-width:100%}button{background:#f5b51b;color:#0f2747;border:0;border-radius:.3rem;font-weight:700}div.c{border:1px solid #bbc;border-radius:.4rem;padding:.6rem;margin:.5rem 0}textarea{width:100%;box-sizing:border-box}</style>
+<h1>K.I.C office</h1><p id="msg" role="status">Loading…</p>
+<h2>Drivers and trucks</h2>
+<p>Scan or upload a driver’s document (photo): <input type="file" id="scan" accept="image/*"></p>
+<p>Keep a file (PDF, photo, CSV): <input type="file" id="doc"></p>
+<div><input id="dn" placeholder="Driver name"> <input id="dp" placeholder="Phone"> <input id="tn" placeholder="Truck name"> <input id="pl" placeholder="Plate"> <button id="addD">Save driver</button></div>
+<div id="drivers"></div>
+<h2>Deliveries</h2>
+<textarea id="paste" rows="3" placeholder="Paste the customer’s WhatsApp order here"></textarea><button id="addO">Add order</button>
+<div id="orders"></div>
+<script>
+(async function(){
+var $=function(i){return document.getElementById(i)},say=function(t){$('msg').textContent=t};
+var db=await claude.use('db'),as=await claude.use('assets'),ai=await claude.use('sample');
+if(!db){say('Saved data is not available. Sign in and reload.');return}
+say('');var D=[],fileUrl='',last=null;
+function el(p,tag,text){var e=document.createElement(tag);e.textContent=text;p.appendChild(e);return e}
+function run(q){return q.catch(function(e){say('Not saved: '+(e.message||e.code))})}
+async function keep(f){if(!as){say('File storage is not available.');return''}try{return(await as.upload(f)).url}catch(e){say('File not saved: '+e.message);return''}}
+$('doc').onchange=async function(){fileUrl=await keep(this.files[0]);if(fileUrl)say('File ready. It will be saved with the next driver.')};
+$('scan').onchange=async function(){var f=this.files[0];if(!f||!ai){say('Scanning is not available. Type the details.');return}say('Reading the document…');
+try{fileUrl=await keep(f);var r=await ai.json('From this driver or truck document, return only JSON {"name":"","phone":"","truck":"","plate":""}. Leave unknown values empty. Do not include ID numbers.',{images:[f]});
+$('dn').value=r.name||'';$('dp').value=r.phone||'';$('tn').value=r.truck||'';$('pl').value=r.plate||'';
+if(r.name){$('addD').click();say('Driver added. Check the details in the list.')}else say('No name found. Type it and save.')}catch(e){say('Could not read it: '+e.message)}};
+$('addD').onclick=function(){if(!$('dn').value)return say('Enter the driver name.');run(db.collection('drivers').doc('d'+Date.now()).set({n:$('dn').value,p:$('dp').value,t:$('tn').value,l:$('pl').value,f:fileUrl}));fileUrl='';['dn','dp','tn','pl','scan','doc'].forEach(function(i){$(i).value=''})};
+$('addO').onclick=function(){var m=$('paste').value;if(!m.trim())return;var g=function(r){return(m.match(r)||[])[1]||''};
+run(db.collection('orders').doc('o'+Date.now()).set({m:m,c:g(/Name: (.*?)\./),p:g(/Phone: ([+\d ]+)/),s:'New',d:'',at:0}));$('paste').value=''};
+function wa(p){p=p.replace(/\D/g,'');return p[0]==='0'?'25'+p:p}
+db.collection('drivers').onSnapshot(function(sn){D=sn.docs.map(function(x){return Object.assign({id:x.id},x.data())});$('drivers').replaceChildren();D.forEach(function(d){var c=el($('drivers'),'div','');c.className='c';el(c,'b',d.n);el(c,'div',[d.p,d.t,d.l].join(' · '));if(d.f){var a=el(c,'a','Open document');a.href=d.f;a.target='_blank'}var bt=el(c,'button',d.busy?'Truck busy. Tap when free':'Truck available. Tap when busy');bt.onclick=function(){run(db.collection('drivers').doc(d.id).update({busy:!d.busy}))}});if(last)R(last)});
+db.collection('orders').onSnapshot(R);
+function R(sn){last=sn;$('orders').replaceChildren();sn.docs.forEach(function(x){var o=x.data(),ref=db.collection('orders').doc(x.id),c=el($('orders'),'div','');c.className='c';
+var s=o.s;if(s==='Delivered'&&Date.now()-o.at>864e5)s='Closed: no reply in 24 hours';
+el(c,'b',(o.c||'Customer')+' · '+s);el(c,'div',o.m);if(o.d)el(c,'div','Driver: '+o.d);
+var sel=el(c,'select','');el(sel,'option','Choose driver');D.filter(function(d){return!d.busy}).forEach(function(d){el(sel,'option',d.n+', '+d.t+' '+d.l+', '+d.p)});sel.onchange=function(){run(ref.update({d:sel.value}))};
+[['Confirm booking',{s:'Booking confirmed'}],['Mark delivered',{s:'Delivered',at:Date.now()}],['Customer confirmed',{s:'Confirmed received'}],['Problem',{s:'Problem reported'}]].forEach(function(b){el(c,'button',b[0]).onclick=function(){if(b[1].s==='Booking confirmed'&&!o.d)return say('Choose a driver first.');run(ref.update(b[1]))}});
+var em=(o.m.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/)||[])[0];if(em){var am=el(c,'a',' Send by email ');am.target='_blank';am.href='mailto:'+em+'?subject=K.I.C order&body='+encodeURIComponent('K.I.C: your order status is '+s+'. '+(o.d?'Driver, truck, plate and phone: '+o.d+'. ':'')+'Thank you.')}
+if(o.p){var a=el(c,'a',' Send on WhatsApp');a.target='_blank';a.href='https://wa.me/'+wa(o.p)+'?text='+encodeURIComponent(s==='Booking confirmed'?'K.I.C: your booking is confirmed. Driver, truck, plate and phone: '+o.d+'. Thank you for choosing us.':'K.I.C: your order status is '+s+'. '+(o.d?'Driver: '+o.d+'. ':'')+(s==='Delivered'?'Did you receive your goods? Please reply YES or NO. ':'')+'Thank you.')}})}
+})();
+</script>
